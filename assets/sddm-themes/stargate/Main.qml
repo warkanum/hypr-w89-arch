@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import "../shared"
 
 Rectangle {
     id: root
@@ -351,6 +352,13 @@ Rectangle {
                     visible: sddm.canPowerOff
                     onClicked: sddm.powerOff()
                 }
+                PowerButton {
+                    objectName: "keyboardToggle"
+                    text: keyboard.shown ? "HIDE KEYBOARD" : "KEYBOARD"
+                    visible: keyboard.available
+                    focusPolicy: Qt.NoFocus
+                    onClicked: keyboard.toggle()
+                }
             }
         }
     }
@@ -396,4 +404,6 @@ Rectangle {
         opacity: gate.opened ? 1 : 0
         Behavior on opacity { SequentialAnimation { PauseAnimation { duration: 450 } NumberAnimation { duration: 400 } } }
     }
+
+    VirtualKeyboard { id: keyboard; target: password }
 }

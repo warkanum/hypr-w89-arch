@@ -46,9 +46,9 @@ def assemble(name, output, source=None, scheme=None, background=None, animations
         for file in source.iterdir():
             if file.suffix in (".qml", ".desktop"):
                 shutil.copy2(file, output / file.name)
-    shared = COLLECTION / "shared/LoginPanel.qml"
-    if name != "stargate" and source.parent == COLLECTION:
-        shutil.copy2(shared, output / shared.name)
+    if source.parent == COLLECTION:
+        for shared in (COLLECTION / "shared").glob("*.qml"):
+            shutil.copy2(shared, output / shared.name)
         main = output / "Main.qml"
         main.write_text(main.read_text().replace('import "../shared"', 'import "."'))
     shutil.copy2(image, output / ("background" + image.suffix))

@@ -139,6 +139,7 @@ dialing-gate animation. Three additional layouts use the common wallpapers:
 Previews and exports change no login settings. Installation takes effect at the
 next login without restarting SDDM. The three newer themes also animate panel
 entrance and login feedback; use `--no-animations` for a static version.
+On-screen keyboard is off by default; toggle it with the `KEYBOARD` button.
 Authentication starts immediately when submitted. The Hyprland installer still chooses
 `stargate` by default; set `SDDM_THEME=atlantis` to choose another theme through
 its SDDM-theme option. All themes offer the installed Plasma/Hyprland sessions.

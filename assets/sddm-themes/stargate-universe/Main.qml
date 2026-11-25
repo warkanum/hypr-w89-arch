@@ -55,5 +55,7 @@ Rectangle {
         transformOrigin: Item.Right
         accent: root.accent; heading: "DESTINY / CREW ACCESS"; actionLabel: "BOARD DESTINY"
         animationsEnabled: root.animationsEnabled
+        keyboard: keyboard
     }
+    VirtualKeyboard { id: keyboard; target: panel.passwordField }
 }

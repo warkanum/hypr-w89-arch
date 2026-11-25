@@ -47,6 +47,11 @@ Wallpaper files and generation prompts are kept outside the theme directories:
 `assets/wallpapers/` and `assets/WALLPAPERS.md`. The original theme's background
 path resolves against the shared collection before export.
 
+On-screen keyboard: off by default; the `KEYBOARD` button in each panel's power
+row toggles it (`shared/VirtualKeyboard.qml`). Needs `qt6-virtualkeyboard`; the
+button is hidden when the module is missing. `set` writes `InputMethod=qtvirtualkeyboard`
+to the drop-in and removes any `InputMethod=` line from `/etc/sddm.conf`.
+
 Add a theme directory containing `Main.qml`, `theme.conf` and `metadata.desktop`
 to have it listed automatically. New bundled layouts may import `../shared`;
 the export builder replaces that import and copies the component locally.

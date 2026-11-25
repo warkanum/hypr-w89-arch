@@ -31,6 +31,7 @@ class SddmPackageTests(unittest.TestCase):
             self.assertNotIn('import "../shared"', (output / "Main.qml").read_text())
             component = "Gate.qml" if name == "stargate" else "LoginPanel.qml"
             self.assertTrue((output / component).is_file())
+            self.assertTrue((output / "VirtualKeyboard.qml").is_file())
 
     def test_palette_and_external_background_overrides(self):
         image = self.directory / "my wallpaper.png"
@@ -124,6 +125,14 @@ class SddmRenderTests(unittest.TestCase):
                         view.show()
                         self.app.processEvents()
                         self.assertFalse(view.grabWindow().isNull())
+                    keyboard = view.rootObject().findChild(QObject, "virtualKeyboard")
+                    self.assertFalse(keyboard.property("shown"))
+                    self.assertFalse(keyboard.property("visible"))
+                    QMetaObject.invokeMethod(keyboard, "toggle")
+                    self.assertTrue(keyboard.property("shown"))
+                    self.assertEqual(keyboard.property("visible"), keyboard.property("available"))
+                    QMetaObject.invokeMethod(keyboard, "toggle")
+                    self.assertFalse(keyboard.property("shown"))
                     if name != "stargate":
                         phase = view.rootObject().property("ambientPhase")
                         QTest.qWait(100)

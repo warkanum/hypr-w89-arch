@@ -19,6 +19,8 @@ Rectangle {
     property real activityPhase: 0
     property real failureFlash: 0
     property string status: "READY"
+    property Item keyboard: null
+    readonly property Item passwordField: password
     readonly property string clockText: Qt.formatTime(now, "HH:mm")
     property date now: new Date()
     signal authenticated()
@@ -186,6 +188,13 @@ Rectangle {
             PowerAction { text: "SUSPEND"; visible: sddm.canSuspend; enabled: !panel.busy; onClicked: sddm.suspend() }
             PowerAction { text: "REBOOT"; visible: sddm.canReboot; enabled: !panel.busy; onClicked: sddm.reboot() }
             PowerAction { text: "POWER OFF"; visible: sddm.canPowerOff; enabled: !panel.busy; onClicked: sddm.powerOff() }
+            PowerAction {
+                objectName: "keyboardToggle"
+                text: panel.keyboard && panel.keyboard.shown ? "HIDE KEYBOARD" : "KEYBOARD"
+                visible: panel.keyboard !== null && panel.keyboard.available
+                focusPolicy: Qt.NoFocus
+                onClicked: panel.keyboard.toggle()
+            }
         }
     }
     Rectangle {

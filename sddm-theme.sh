@@ -109,9 +109,12 @@ sudo mkdir -p /usr/share/sddm/themes /etc/sddm.conf.d
 sudo rm -rf "$dest"
 sudo cp -r "$staging/theme" "$dest"
 if [[ -f "$main_conf" && ! -f "$backup" ]]; then sudo cp "$main_conf" "$backup"; fi
-printf '[Theme]\nCurrent=%s\n' "$name" | sudo tee "$dropin" >/dev/null
+# Load the virtual keyboard input method; themes keep the keyboard hidden until toggled.
+printf '[General]\nInputMethod=qtvirtualkeyboard\n\n[Theme]\nCurrent=%s\n' "$name" | sudo tee "$dropin" >/dev/null
 if [[ -f "$main_conf" ]]; then
   sudo sed -i -E "/^\[Theme\]/,/^\[/ s/^[[:space:]]*Current=.*/Current=$name/" "$main_conf"
+  # An InputMethod line in the main config would override the drop-in.
+  sudo sed -i -E "/^\[General\]/,/^\[/ { /^[[:space:]]*InputMethod=/d }" "$main_conf"
 fi
 if [[ "$kitty" == 1 ]]; then python3 -I "$SCHEME_DIR/apply-targets.py" kitty "$SCHEME_DIR/$scheme.json" "$scheme"; fi
 if [[ "$wallpapers" == 1 ]]; then copy_wallpapers "$wall_dir"; fi

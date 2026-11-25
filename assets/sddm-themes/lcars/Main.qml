@@ -50,5 +50,7 @@ Rectangle {
         heading: "LCARS / SECURITY ACCESS"; actionLabel: "AUTHORISE"
         radius: 0
         animationsEnabled: root.animationsEnabled
+        keyboard: keyboard
     }
+    VirtualKeyboard { id: keyboard; target: panel.passwordField }
 }

@@ -57,5 +57,7 @@ Rectangle {
         heading: "ATLANTIS / EXPEDITION ACCESS"; actionLabel: "ENTER ATLANTIS"
         radius: 16
         animationsEnabled: root.animationsEnabled
+        keyboard: keyboard
     }
+    VirtualKeyboard { id: keyboard; target: panel.passwordField }
 }
