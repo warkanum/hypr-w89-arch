@@ -4,6 +4,8 @@ Stargate / Star Trek themed Arch Linux desktops: Hyprland and KDE Plasma, with s
 
 **Credit:** fork of [LinuxBeginnings/Arch-Hyprland](https://github.com/LinuxBeginnings/Arch-Hyprland) (KooL's Arch-Hyprland). Licence GPL-3.0 (`LICENSE.md`).
 
+**Upstream sync:** [`1523cc8`](https://github.com/LinuxBeginnings/Arch-Hyprland/commit/1523cc8c148f663f6c0fa6fc376031e8f2d924f2) (`Arch-Hyprland-v2.9.9-3`, 2026-11-19). Update this line on every sync. Bundled dots/themes have their own pins in `vendor/SOURCES.txt`.
+
 ## Scripts
 
 | Script | Use |
@@ -99,6 +101,7 @@ another desktop. Validate without touching the live desktop with
 |---|---|
 | Run from repo root | `chmod +x install.sh && ./install.sh` |
 | Preset | `./install.sh --preset <file>` |
+| Preview, changes nothing | `./install.sh --dry-run [--preset <file>]` |
 | Single script | `cd` repo root, then `./install-scripts/<name>.sh` |
 | Remove Hyprland configs | `./uninstall.sh` (Hyprland only) |
 
@@ -116,7 +119,14 @@ another desktop. Validate without touching the live desktop with
 | `kde` | Dolphin + KDE apps, Breeze, KDE portal; Qt themed with KDE (replaces Thunar/Fusion) |
 | `gtk_themes` | Minimal GTK: Flat-Remix + Bibata cursor, for GTK apps only (audited, neutral) |
 
-Other options (sddm, zsh, bluetooth, thunar, nvidia, rog, ags, quickshell) are unchanged from upstream.
+Other options (sddm, zsh, bluetooth, thunar, rog, ags) follow upstream.
+
+## NVIDIA guardrail
+
+- `nvidia` option: userspace packages only (`nvidia-settings`, `nvidia-utils`, `libva`, `libva-nvidia-driver`).
+- Never changed for NVIDIA: dkms/kernel module packages, kernel headers, `mkinitcpio.conf`, initramfs, `/etc/modprobe.d`, GRUB / systemd-boot kernel parameters, nouveau blacklist.
+- Run after every upstream sync: `python3 -m unittest discover -s tests -p test_nvidia_guard.py -v`
+- A failure lists `file:line`; remove that change.
 
 ## SDDM theme collection (`assets/sddm-themes`)
 

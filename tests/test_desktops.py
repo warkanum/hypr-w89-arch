@@ -171,7 +171,8 @@ class DesktopTests(unittest.TestCase):
         self.mock("sudo", 99)
         self.mock("pacman", 99)
         self.assertIn("--preset", self.run_script("install.sh", "--desktop", "hyprland", "--help").stdout)
-        self.run_script("install.sh", "--desktop", "hyprland", "--dry-run", ok=False)
+        self.run_script("install.sh", "--desktop", "hyprland", "--bogus", ok=False)
+        self.run_script("install.sh", "--desktop", "hyprland", "--preset", "missing-preset", ok=False)
         self.assertFalse(self.log.exists())
 
 

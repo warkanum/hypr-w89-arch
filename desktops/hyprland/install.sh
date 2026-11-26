@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034 # preset-backed option variables are read indirectly
 # ==================================================
 #  KoolDots (2026)
 #  Project URL: https://github.com/LinuxBeginnings
@@ -8,37 +9,14 @@
 # https://github.com/LinuxBeginnings
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-case "${1:-}" in
-  -h|--help)
-    echo "Usage: $0 [--preset FILE]"
-    echo 'Run the existing interactive Arch Hyprland package/dotfiles installer.'
-    exit 0 ;;
-  --preset)
-    [[ $# -eq 2 && -f "$2" ]] || { echo '--preset needs an existing file' >&2; exit 1; } ;;
-  '') ;;
-  *) echo "Unknown Hyprland installer option: $1" >&2; exit 1 ;;
-esac
-# Resolve preset paths before changing to the checkout.
-if [[ "${1:-}" == "--preset" && -n "${2:-}" ]]; then
-  set -- --preset "$(realpath -m -- "$2")" "${@:3}"
-fi
-cd "$repo_root" || exit 1
 
-# Set some colors for output messages
-OK="$(tput setaf 2)[OK]$(tput sgr0)"
-ERROR="$(tput setaf 1)[ERROR]$(tput sgr0)"
-NOTE="$(tput setaf 3)[NOTE]$(tput sgr0)"
-INFO="$(tput setaf 4)[INFO]$(tput sgr0)"
-WARN="$(tput setaf 1)[WARN]$(tput sgr0)"
-CAT="$(tput setaf 6)[ACTION]$(tput sgr0)"
-MAGENTA="$(tput setaf 5)"
-ORANGE="$(tput setaf 214)"
-WARNING="$(tput setaf 1)"
-YELLOW="$(tput setaf 3)"
-GREEN="$(tput setaf 2)"
-BLUE="$(tput setaf 4)"
-SKY_BLUE="$(tput setaf 6)"
-RESET="$(tput sgr0)"
+# Shared color, icon and console helpers
+# shellcheck source=install-scripts/colours.sh
+source "$repo_root/install-scripts/colours.sh"
+
+# Put the cursor back if the run is interrupted while a spinner is active
+trap restore_cursor EXIT
+trap 'restore_cursor; exit 130' INT TERM
 
 # Set a high-contrast whiptail theme unless the user already provided one
 if [ -z "${NEWT_COLORS:-}" ]; then
@@ -62,29 +40,93 @@ actcheckbox=black,cyan
 '
 fi
 
-# Create Directory for Install Logs
-if [ ! -d Install-Logs ]; then
-  mkdir Install-Logs 2>/dev/null || { sudo mkdir Install-Logs && sudo chown "$(id -un):$(id -gn)" Install-Logs; }
+usage() {
+  cat <<EOF
+Usage: $0 [options]
+
+  --preset <file>  Pre-select menu options from a shell file
+  --dry-run        Report what would run without changing the system
+  -h, --help       Show this help and exit
+EOF
+}
+
+# --preset <file> pre-fills the checklist, --dry-run only reports what would be
+# done without installing, removing or writing anything
+PRESET_FILE=""
+DRY_RUN=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+  --preset)
+    PRESET_FILE="${2:-}"
+    if [ -z "$PRESET_FILE" ]; then
+      printf '%s\n' "${ERROR} --preset needs a file name" >&2
+      exit 1
+    fi
+    if [ ! -r "$PRESET_FILE" ]; then
+      printf '%s\n' "${ERROR} Preset file not found or unreadable: $PRESET_FILE" >&2
+      exit 1
+    fi
+    shift 2
+    ;;
+  --dry-run)
+    DRY_RUN=1
+    shift
+    ;;
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  *)
+    printf '%s\n' "${ERROR} Unknown option: $1" >&2
+    usage >&2
+    exit 1
+    ;;
+  esac
+done
+
+# Resolve preset paths before changing to the checkout
+if [ -n "$PRESET_FILE" ]; then
+  PRESET_FILE="$(realpath -- "$PRESET_FILE")"
 fi
-# A previous run as root (or a root-owned checkout) leaves the directory unwritable
-if [ ! -w Install-Logs ]; then
-  echo "Install-Logs is not writable, fixing ownership..."
-  sudo chown -R "$(id -un):$(id -gn)" Install-Logs
+cd "$repo_root" || exit 1
+
+# A dry run must not write anything, log included
+if [ "$DRY_RUN" -eq 1 ]; then
+  LOG="/dev/null"
+else
+  if [ ! -d Install-Logs ]; then
+    mkdir Install-Logs 2>/dev/null || { sudo mkdir Install-Logs && sudo chown "$(id -un):$(id -gn)" Install-Logs; }
+  fi
+  # A previous run as root (or a root-owned checkout) leaves the directory unwritable
+  if [ ! -w Install-Logs ]; then
+    echo "Install-Logs is not writable, fixing ownership..."
+    sudo chown -R "$(id -un):$(id -gn)" Install-Logs
+  fi
+  # Set the name of the log file to include the current date and time
+  LOG="Install-Logs/01-Hyprland-Install-Scripts-$(date +%d-%H%M%S).log"
 fi
 
-# Set the name of the log file to include the current date and time
-LOG="Install-Logs/01-Hyprland-Install-Scripts-$(date +%d-%H%M%S).log"
+# This installer only supports Arch and Arch-based distributions
+if ! command -v pacman >/dev/null 2>&1; then
+  printf '%s\n' "${ERROR} pacman not found. This installer targets Arch Linux." | tee -a "$LOG"
+  exit 1
+fi
+
+if ! command -v sudo >/dev/null 2>&1; then
+  printf '%s\n' "${ERROR} sudo not found. Install sudo and run the installer again." | tee -a "$LOG"
+  exit 1
+fi
 
 # Check if running as root. If root, script will exit
 if [[ $EUID -eq 0 ]]; then
-  echo "${ERROR}  This script should ${WARNING}NOT${RESET} be executed as root!! Exiting......." | tee -a "$LOG"
+  printf '%s\n' "${ERROR} This script should ${WARNING}NOT${RESET} be executed as root!! Exiting......." | tee -a "$LOG"
   printf "\n%.0s" {1..2}
   exit 1
 fi
 
 # Check if PulseAudio package is installed
-if pacman -Qq | grep -qw '^pulseaudio$'; then
-  echo "$ERROR PulseAudio is detected as installed. Uninstall it first or edit install.sh on line 211 (execute_script 'pipewire.sh')." | tee -a "$LOG"
+if pacman -Qq pulseaudio &>/dev/null; then
+  printf '%s\n' "${ERROR} PulseAudio is detected as installed. Remove it first, or drop the 'pipewire.sh' step from install.sh." | tee -a "$LOG"
   printf "\n%.0s" {1..2}
   exit 1
 fi
@@ -92,6 +134,8 @@ fi
 # Check if base-devel is installed
 if pacman -Q base-devel &>/dev/null; then
   echo "base-devel is already installed."
+elif [ "$DRY_RUN" -eq 1 ]; then
+  echo "${NOTE} base-devel would be installed."
 else
   echo "$NOTE Install base-devel.........."
 
@@ -106,35 +150,38 @@ fi
 
 # install whiptails if detected not installed. Necessary for this version
 if ! command -v whiptail >/dev/null; then
-  echo "${NOTE} - whiptail is not installed. Installing..." | tee -a "$LOG"
-  sudo pacman -S --noconfirm libnewt
-  printf "\n%.0s" {1..1}
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "${NOTE} - whiptail is not installed. libnewt would be installed."
+  else
+    echo "${NOTE} - whiptail is not installed. Installing..." | tee -a "$LOG"
+    sudo pacman -S --noconfirm libnewt
+    printf "\n%.0s" {1..1}
+  fi
 fi
 
 clear
 
-printf "\n%.0s" {1..2}
-echo -e "\e[35m
-	╦╔═┌─┐┌─┐╦    ╦ ╦┬ ┬┌─┐┬─┐┬  ┌─┐┌┐┌┌┬┐
-	╠╩╗│ ││ │║    ╠═╣└┬┘├─┘├┬┘│  ├─┤│││ ││ 2026
-	╩ ╩└─┘└─┘╩═╝  ╩ ╩ ┴ ┴  ┴└─┴─┘┴ ┴┘└┘─┴┘ Arch Linux
-\e[0m"
+print_banner "Install • 2026"
 printf "\n%.0s" {1..1}
 
-# Welcome message using whiptail (for displaying information)
-whiptail --title "KooL Arch-Hyprland (2026) Install Script" \
-  --msgbox "Welcome to KooL Arch-Hyprland (2026) Install Script!!!\n\n\
+if [ "$DRY_RUN" -eq 1 ]; then
+  echo "${SKY_BLUE}[DRY-RUN]${RESET} Nothing will be installed, removed or written."
+else
+  # Welcome message using whiptail (for displaying information)
+  whiptail --title "KooL Arch-Hyprland (2026) Install Script" \
+    --msgbox "Welcome to KooL Arch-Hyprland (2026) Install Script!!!\n\n\
 ATTENTION: Run a full system update and Reboot first !!! (Highly Recommended)\n\n\
 NOTE: If you are installing on a VM, ensure to enable 3D acceleration else Hyprland may NOT start!" \
-  15 80
+    15 80
 
-# Ask if the user wants to proceed
-if ! whiptail --title "Proceed with Installation?" \
-  --yesno "Would you like to proceed?" 7 50; then
-  echo -e "\n"
-  echo "❌ ${INFO} You 🫵 chose ${YELLOW}NOT${RESET} to proceed. ${YELLOW}Exiting...${RESET}" | tee -a "$LOG"
-  echo -e "\n"
-  exit 1
+  # Ask if the user wants to proceed
+  if ! whiptail --title "Proceed with Installation?" \
+    --yesno "Would you like to proceed?" 7 50; then
+    echo -e "\n"
+    echo "❌ ${INFO} You 🫵 chose ${YELLOW}NOT${RESET} to proceed. ${YELLOW}Exiting...${RESET}" | tee -a "$LOG"
+    echo -e "\n"
+    exit 1
+  fi
 fi
 
 echo "👌 ${OK} 🇵🇭 ${MAGENTA}KooL..${RESET} ${SKY_BLUE}lets continue with the installation...${RESET}" | tee -a "$LOG"
@@ -142,37 +189,64 @@ echo "👌 ${OK} 🇵🇭 ${MAGENTA}KooL..${RESET} ${SKY_BLUE}lets continue with
 sleep 1
 printf "\n%.0s" {1..1}
 
+section "Prerequisites"
+
 # install pciutils if detected not installed. Necessary for detecting GPU
-if ! pacman -Qs pciutils >/dev/null; then
-  echo "${NOTE} - pciutils is not installed. Installing..." | tee -a "$LOG"
-  sudo pacman -S --noconfirm pciutils
-  printf "\n%.0s" {1..1}
+if ! pacman -Qq pciutils &>/dev/null; then
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "${NOTE} - pciutils is not installed. It would be installed."
+  else
+    echo "${NOTE} - pciutils is not installed. Installing..." | tee -a "$LOG"
+    if ! sudo pacman -S --noconfirm --needed pciutils; then
+      warn "pciutils could not be installed. NVIDIA detection may be skipped."
+    fi
+    printf "\n%.0s" {1..1}
+  fi
 fi
 
 # Path to the install-scripts directory
 script_directory=install-scripts
 WALLUST_STATUS_FILE="Install-Logs/.wallust-status"
+FAILED_PACKAGES_FILE="Install-Logs/.failed-packages"
+# Start every run with a clean failure report (a dry run keeps the last one)
+if [ "$DRY_RUN" -eq 0 ]; then
+  rm -f "$FAILED_PACKAGES_FILE"
+fi
+install_exit_code=0
 wallust_setup_failed=0
 dotfiles_paused_for_wallust=0
 declare -a deferred_non_fatal_failures=()
 
-# Function to execute a script if it exists and make it executable
+# Run one install script, logging its start, result and duration
 execute_script() {
   local script="$1"
   local script_path="$script_directory/$script"
-  if [ -f "$script_path" ]; then
-    chmod +x "$script_path"
-    if [ -x "$script_path" ]; then
-      bash "$script_path"
-      return $?
-    else
-      echo "Failed to make script '$script' executable."
-      return 1
-    fi
-  else
-    echo "Script '$script' not found in '$script_directory'."
+  local started=$SECONDS status=0
+
+  if [ ! -f "$script_path" ]; then
+    error "Script '$script' not found in '$script_directory'."
+    log_to_file "Missing script: $script_path"
     return 1
   fi
+
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf '%s would run %s\n' "${SKY_BLUE}[DRY-RUN]${RESET}" "${YELLOW}$script_path${RESET}"
+    return 0
+  fi
+
+  if ! chmod +x "$script_path" 2>/dev/null; then
+    warn "Could not mark $script executable; running it with bash anyway."
+  fi
+
+  step "Running $script"
+  bash "$script_path" || status=$?
+  if [ "$status" -ne 0 ]; then
+    error "$script exited with status $status after $((SECONDS - started))s."
+    log_to_file "Script $script failed with exit status $status"
+  else
+    log_to_file "Script $script completed in $((SECONDS - started))s"
+  fi
+  return "$status"
 }
 
 ## Default values for the options (will be overwritten by preset file if available)
@@ -188,37 +262,53 @@ zsh="OFF"
 star_lore="OFF"
 rog="OFF"
 dots="OFF"
+ags="OFF"
 input_group="OFF"
 nvidia="OFF"
-nouveau="OFF"
 
 # Function to load preset file
 load_preset() {
-  if [ -f "$1" ]; then
-    echo "✅ Loading preset: $1"
-    source "$1"
-  else
-    echo "⚠️ Preset file not found: $1. Using default values."
+  if [ ! -f "$1" ]; then
+    warn "Preset file not found: $1. Using default values."
+    return 0
   fi
+  echo "${OK} Loading preset: $1" | tee -a "$LOG"
+  # shellcheck disable=SC1090
+  source "$1"
+  log_to_file "Loaded preset: $1"
 }
 
-# Check if --preset argument is passed
-if [[ "$1" == "--preset" && -n "$2" ]]; then
-  load_preset "$2"
+# Load the preset given with --preset, if any
+if [ -n "$PRESET_FILE" ]; then
+  load_preset "$PRESET_FILE"
 fi
 
+# Normalize a preset value into the ON/OFF states whiptail's checklist expects
+option_state() {
+  local value="${!1}"
+  case "${value,,}" in
+  1 | on | yes | true | y) echo "ON" ;;
+  *) echo "OFF" ;;
+  esac
+}
+
 # Check if yay or paru is installed
-echo "${INFO} - Checking if yay or paru is installed"
+section "AUR helper"
+aur_helper=""
+info "Checking for an installed AUR helper (yay or paru)..."
 if ! command -v yay &>/dev/null && ! command -v paru &>/dev/null; then
   echo "${CAT} - Neither yay nor paru found. Asking 🗣️ USER to select..."
   while true; do
-    aur_helper=$(whiptail --title "Neither Yay nor Paru is installed" --checklist "Neither Yay nor Paru is installed. Choose one AUR.\n\nNOTE: Select only 1 AUR helper!\nINFO: spacebar to select" 12 60 2 \
+    if [ "$DRY_RUN" -eq 1 ]; then
+      echo "${SKY_BLUE}[DRY-RUN]${RESET} an AUR helper (yay or paru) would be selected and installed."
+      break
+    fi
+
+    if ! aur_helper=$(whiptail --title "Neither Yay nor Paru is installed" --checklist "Neither Yay nor Paru is installed. Choose one AUR.\n\nNOTE: Select only 1 AUR helper!\nINFO: spacebar to select" 12 60 2 \
       "yay" "AUR Helper yay" "OFF" \
       "paru" "AUR Helper paru" "OFF" \
-      3>&1 1>&2 2>&3)
-
-    if [ $? -ne 0 ]; then
-      echo "❌ ${INFO} You cancelled the selection. ${YELLOW}Goodbye!${RESET}" | tee -a "$LOG"
+      3>&1 1>&2 2>&3); then
+      note "No AUR helper selected. Nothing was installed."
       exit 0
     fi
 
@@ -229,10 +319,10 @@ if ! command -v yay &>/dev/null && ! command -v paru &>/dev/null; then
 
     echo "${INFO} - You selected: $aur_helper as your AUR helper" | tee -a "$LOG"
 
-    aur_helper=$(echo "$aur_helper" | tr -d '"')
+    aur_helper="$(printf '%s' "$aur_helper" | tr -d '"' | tr -s ' ' | sed 's/^ //;s/ $//')"
 
     # Check if multiple helpers were selected
-    if [[ $(echo "$aur_helper" | wc -w) -ne 1 ]]; then
+    if [[ $(printf '%s' "$aur_helper" | wc -w) -ne 1 ]]; then
       whiptail --title "Error" --msgbox "You must select exactly one AUR helper." 10 60 2
       continue
     else
@@ -240,15 +330,18 @@ if ! command -v yay &>/dev/null && ! command -v paru &>/dev/null; then
     fi
   done
 else
-  echo "${NOTE} - AUR helper is already installed. Skipping AUR helper selection."
+  aur_helper="$(basename "$(command -v yay || command -v paru)")"
+  note "AUR helper already installed ($aur_helper). Skipping selection."
 fi
 
 # List of services to check for active login managers
 services=("gdm.service" "gdm3.service" "lightdm.service" "lxdm.service")
+active_services=()
 
 # Function to check if any login services are active
 check_services_running() {
   active_services=() # Array to store active services
+  command -v systemctl >/dev/null 2>&1 || return 1
   for svc in "${services[@]}"; do
     if systemctl is-active --quiet "$svc"; then
       active_services+=("$svc")
@@ -266,15 +359,31 @@ if check_services_running; then
   active_list=$(printf "%s\n" "${active_services[@]}")
 
   # Display the active login manager(s) in the whiptail message box
-  whiptail --title "Active non-SDDM login manager(s) detected" \
-    --msgbox "The following login manager(s) are active:\n\n$active_list\n\nIf you want to install SDDM and SDDM theme, stop and disable the active services above, reboot before running this script\n\nYour option to install SDDM and SDDM theme has now been removed\n\n- Ja " 23 80
+  if [ "$DRY_RUN" -eq 0 ]; then
+    whiptail --title "Active non-SDDM login manager(s) detected" \
+      --msgbox "The following login manager(s) are active:\n\n$active_list\n\nIf you want to install SDDM and SDDM theme, stop and disable the active services above, reboot before running this script\n\nYour option to install SDDM and SDDM theme has now been removed\n\n- Ja " 23 80
+  else
+    printf "%s active login manager(s):\n%s\n" "${SKY_BLUE}[DRY-RUN]${RESET}" "$active_list"
+  fi
 fi
+
+# NVIDIA needs pciutils, and absent lspci must not be treated as "no GPU"
+has_nvidia_gpu() {
+  local lspci_bin=""
+  lspci_bin="$(command -v lspci || true)"
+  [ -n "$lspci_bin" ] || return 1
+  "$lspci_bin" 2>/dev/null | grep -qi nvidia
+}
 
 # Check if NVIDIA GPU is detected
 nvidia_detected=false
-if lspci | grep -i "nvidia" &>/dev/null; then
+if has_nvidia_gpu; then
   nvidia_detected=true
-  whiptail --title "NVIDIA GPU Detected" --msgbox "NVIDIA GPU detected in your system.\n\nNOTE: The script will install nvidia-dkms, nvidia-utils, and nvidia-settings if you chose to configure." 12 60
+  if [ "$DRY_RUN" -eq 0 ]; then
+    whiptail --title "NVIDIA GPU Detected" --msgbox "NVIDIA GPU detected in your system.\n\nNOTE: If you choose to configure, only userspace packages are installed. Kernel modules and boot settings are NOT changed." 12 60
+  else
+    echo "${SKY_BLUE}[DRY-RUN]${RESET} NVIDIA GPU detected."
+  fi
 fi
 
 # Initialize the options array for whiptail checklist
@@ -283,58 +392,81 @@ options_command=(
 )
 
 # Add NVIDIA options if detected
-if [ "$nvidia_detected" == "true" ]; then
+if [ "$nvidia_detected" = "true" ]; then
   options_command+=(
-    "nvidia" "Do you want script to configure NVIDIA GPU?" "OFF"
-    "nouveau" "Do you want Nouveau to be blacklisted?" "OFF"
+    "nvidia" "Install NVIDIA userspace packages? (no kernel module changes)" "$(option_state nvidia)"
   )
 fi
 
 # Add 'input_group' option if user is not in input group
 input_group_detected=false
-if ! groups "$(whoami)" | grep -q '\binput\b'; then
+if ! id -nG "$(id -un)" 2>/dev/null | tr ' ' '\n' | grep -qx input; then
   input_group_detected=true
-  whiptail --title "Input Group" --msgbox "You are not currently in the input group.\n\nAdding you to the input group might be necessary for the Waybar keyboard-state functionality." 12 60
+  if [ "$DRY_RUN" -eq 0 ]; then
+    whiptail --title "Input Group" --msgbox "You are not currently in the input group.\n\nAdding you to the input group might be necessary for the Waybar keyboard-state functionality." 12 60
+  else
+    echo "${SKY_BLUE}[DRY-RUN]${RESET} your user is not in the input group."
+  fi
 fi
 
 # Add 'input_group' option if necessary
-if [ "$input_group_detected" == "true" ]; then
+if [ "$input_group_detected" = "true" ]; then
   options_command+=(
-    "input_group" "Add your USER to input group for some waybar functionality?" "OFF"
+    "input_group" "Add your USER to input group for some waybar functionality?" "$(option_state input_group)"
   )
 fi
 
 # Conditionally add SDDM and SDDM theme options if no active login manager is found
 if ! check_services_running; then
   options_command+=(
-    "sddm" "Install & configure SDDM login manager?" "OFF"
-    "sddm_theme" "Install the Stargate SDDM theme?" "OFF"
+    "sddm" "Install & configure SDDM login manager?" "$(option_state sddm)"
+    "sddm_theme" "Install the Stargate SDDM theme?" "$(option_state sddm_theme)"
   )
 fi
 
 # Add the remaining static options
 options_command+=(
-  "gtk_themes" "Install minimal GTK themes? (GTK apps only; required for Dark/Light function)" "OFF"
-  "gtk_murrine" "Also install gtk-engine-murrine? (AUR, builds gtk2 from source: slow; only for old GTK2 themes; needs gtk_themes)" "OFF"
-  "bluetooth" "Do you want script to configure Bluetooth?" "OFF"
-  "thunar" "Do you want Thunar file manager to be installed?" "OFF"
-  "kde" "Install KDE apps (Dolphin, Breeze, KDE portal) and theme Qt with KDE?" "OFF"
-  "boot_theme" "Stargate boot splash (Plymouth) + GRUB theme? Edits initramfs/bootloader, backed up" "OFF"
-  "zsh" "Install zsh shell with Oh-My-Zsh?" "OFF"
-  "star_lore" "Add Stargate/Star Trek fastfetch art (fastfetch-star-lore)?" "OFF"
-  "rog" "Are you installing on Asus ROG laptops?" "OFF"
-  "dots" "Install KooL Hyprland dotfiles with the Stargate/Star Trek theme?" "OFF"
+  "gtk_themes" "Install minimal GTK themes? (GTK apps only; required for Dark/Light function)" "$(option_state gtk_themes)"
+  "gtk_murrine" "Also install gtk-engine-murrine? (AUR, builds gtk2 from source: slow; only for old GTK2 themes; needs gtk_themes)" "$(option_state gtk_murrine)"
+  "bluetooth" "Do you want script to configure Bluetooth?" "$(option_state bluetooth)"
+  "thunar" "Do you want Thunar file manager to be installed?" "$(option_state thunar)"
+  "kde" "Install KDE apps (Dolphin, Breeze, KDE portal) and theme Qt with KDE?" "$(option_state kde)"
+  "boot_theme" "Stargate boot splash (Plymouth) + GRUB theme? Edits initramfs/bootloader, backed up" "$(option_state boot_theme)"
+  "zsh" "Install zsh shell with Oh-My-Zsh?" "$(option_state zsh)"
+  "star_lore" "Add Stargate/Star Trek fastfetch art (fastfetch-star-lore)?" "$(option_state star_lore)"
+  "rog" "Are you installing on Asus ROG laptops?" "$(option_state rog)"
+  "dots" "Install KooL Hyprland dotfiles with the Stargate/Star Trek theme?" "$(option_state dots)"
+  "ags" "Install AGS as an alternative desktop overview? (quickshell is installed)" "$(option_state ags)"
 )
 
 # Capture the selected options before the while loop starts
 while true; do
+  # A dry run has nobody to answer the checklist: take the preset values instead
+  if [ "$DRY_RUN" -eq 1 ]; then
+    selected_options=""
+    for dry_option in nvidia input_group sddm sddm_theme gtk_themes gtk_murrine bluetooth thunar kde boot_theme zsh star_lore rog dots ags; do
+      if [ "$(option_state "$dry_option")" == "ON" ]; then
+        selected_options+="$dry_option "
+      fi
+    done
+    selected_options="${selected_options% }"
+    printf "%s options from preset: %s\n" "${SKY_BLUE}[DRY-RUN]${RESET}" "${selected_options:-none}"
+    IFS=' ' read -r -a options <<<"$selected_options"
+    break
+  fi
+
   selected_options=$("${options_command[@]}" 3>&1 1>&2 2>&3)
 
-  # Check if the user pressed Cancel (exit status 1)
-  if [ $? -ne 0 ]; then
+  # Check if the user cancelled (1) or closed the dialog with ESC (255)
+  selection_status=$?
+  if [ "$selection_status" -ne 0 ]; then
     echo -e "\n"
-    echo "❌ ${INFO} You 🫵 cancelled the selection. ${YELLOW}Goodbye!${RESET}" | tee -a "$LOG"
-    exit 0 # Exit the script if Cancel is pressed
+    if [ "$selection_status" -eq 255 ]; then
+      warn "Selection closed with ESC. Nothing was installed."
+    else
+      echo "❌ ${INFO} You 🫵 cancelled the selection. ${YELLOW}Goodbye!${RESET}" | tee -a "$LOG"
+    fi
+    exit 0
   fi
 
   # If no option was selected, notify and restart the selection
@@ -374,6 +506,7 @@ while true; do
   fi
 
   # Prepare the confirmation message
+  section "Selected options"
   confirm_message="You have selected the following options:\n\n"
   for option in "${options[@]}"; do
     confirm_message+=" - $option\n"
@@ -392,6 +525,8 @@ while true; do
 done
 
 printf "\n%.0s" {1..1}
+
+section "Base system setup"
 
 # Ensuring base-devel is installed
 execute_script "00-base.sh" || {
@@ -420,6 +555,8 @@ fi
 
 sleep 1
 
+section "Hyprland packages"
+
 # Run the Hyprland related scripts
 echo "${INFO} Installing ${SKY_BLUE}KooL Hyprland additional packages...${RESET}" | tee -a "$LOG"
 sleep 1
@@ -429,7 +566,10 @@ execute_script "01-hypr-pkgs.sh" || {
 }
 sleep 1
 
-if [ -f "$WALLUST_STATUS_FILE" ]; then
+if [ "$DRY_RUN" -eq 1 ]; then
+  # The marker belongs to an earlier run, a dry run has no wallust result yet
+  wallust_setup_failed=0
+elif [ -f "$WALLUST_STATUS_FILE" ]; then
   wallust_status="$(tr -d '[:space:]' <"$WALLUST_STATUS_FILE")"
   if [ "$wallust_status" = "failed" ]; then
     wallust_setup_failed=1
@@ -468,15 +608,9 @@ execute_script "hyprland.sh" || {
   exit 1
 }
 
-# quickshell and xdg-desktop-portal-hyprland are installed by default;
-# they are no longer offered as optional menu choices.
-echo "${INFO} Installing ${SKY_BLUE}quickshell (Desktop Overview)...${RESET}" | tee -a "$LOG"
-sleep 1
-execute_script "quickshell.sh" || {
-  echo "${ERROR:-[ERROR]} quickshell installation failed" | tee -a "$LOG"
-  exit 1
-}
-
+# quickshell is a hard dependency of the dots and is installed with the
+# packages in 01-hypr-pkgs.sh. xdg-desktop-portal-hyprland is not optional
+# either; neither is offered as a menu choice.
 echo "${INFO} Installing ${SKY_BLUE}xdg-desktop-portal-hyprland...${RESET}" | tee -a "$LOG"
 sleep 1
 execute_script "xdph.sh" || {
@@ -484,11 +618,11 @@ execute_script "xdph.sh" || {
   exit 1
 }
 
-# Clean up the selected options (remove quotes and trim spaces)
-selected_options=$(echo "$selected_options" | tr -d '"' | tr -s ' ')
+section "Optional components"
 
-# Convert selected options into an array (splitting by spaces)
-IFS=' ' read -r -a options <<<"$selected_options"
+# Clean up the selected options (remove quotes and trim spaces)
+selected_options=$(printf '%s' "$selected_options" | tr -d '"' | tr -s ' ')  # Convert selected options into an array (splitting by spaces)
+  IFS=' ' read -r -a options <<<"$selected_options"
 
 # Loop through selected options
 for option in "${options[@]}"; do
@@ -496,8 +630,10 @@ for option in "${options[@]}"; do
   sddm)
     if check_services_running; then
       active_list=$(printf "%s\n" "${active_services[@]}")
-      whiptail --title "Error" --msgbox "One of the following login services is running:\n$active_list\n\nPlease stop & disable it or DO not choose SDDM." 12 60
-      exec bash "$repo_root/desktops/hyprland/install.sh"
+      if [ "$DRY_RUN" -eq 0 ]; then
+        whiptail --title "Error" --msgbox "One of the following login services is running:\n$active_list\n\nPlease stop & disable it or DO not choose SDDM.\n\nSDDM installation will be skipped." 12 60
+      fi
+      echo "${WARN} Skipping SDDM: stop and disable the login manager(s) above, then rerun the installer with the SDDM option." | tee -a "$LOG"
     else
       echo "${INFO} Installing and configuring ${SKY_BLUE}SDDM...${RESET}" | tee -a "$LOG"
       execute_script "sddm.sh"
@@ -506,10 +642,6 @@ for option in "${options[@]}"; do
   nvidia)
     echo "${INFO} Configuring ${SKY_BLUE}nvidia stuff${RESET}" | tee -a "$LOG"
     execute_script "nvidia.sh"
-    ;;
-  nouveau)
-    echo "${INFO} blacklisting ${SKY_BLUE}nouveau${RESET}"
-    execute_script "nvidia_nouveau.sh" | tee -a "$LOG"
     ;;
   gtk_themes)
     echo "${INFO} Installing ${SKY_BLUE}GTK themes...${RESET}" | tee -a "$LOG"
@@ -557,12 +689,16 @@ for option in "${options[@]}"; do
     echo "${INFO} Installing ${SKY_BLUE}ROG laptop packages...${RESET}" | tee -a "$LOG"
     execute_script "rog.sh"
     ;;
+  ags)
+    echo "${INFO} Installing ${SKY_BLUE}AGS (Aylur's GTK Shell) desktop overview...${RESET}" | tee -a "$LOG"
+    execute_script "ags.sh" || warn "AGS installation failed; the quickshell overview remains available."
+    ;;
   dots)
     if [ "$wallust_setup_failed" -ne 0 ]; then
       dotfiles_paused_for_wallust=1
       deferred_non_fatal_failures+=("dotfiles installation paused because wallust setup failed")
       echo "${WARN} Dotfiles installation paused because wallust compatibility setup failed." | tee -a "$LOG"
-      if command -v whiptail >/dev/null 2>&1; then
+      if command -v whiptail >/dev/null 2>&1 && [ "$DRY_RUN" -eq 0 ]; then
         whiptail --title "Dotfiles Paused" --msgbox "wallust compatibility setup failed earlier.\n\nDotfiles installation has been paused to avoid an incomplete theming setup.\n\nFix wallust first, then rerun with only the dots option or run install-scripts/dotfiles-main.sh manually." 14 90
       fi
       continue
@@ -585,8 +721,15 @@ sleep 1
 
 clear
 
+section "Final verification"
+
 # final check essential packages if it is installed
 execute_script "02-Final-Check.sh"
+
+if [ "$DRY_RUN" -eq 1 ]; then
+  printf "\n%s Dry run finished. Nothing was installed, removed or written.\n" "${SKY_BLUE}[DRY-RUN]${RESET}"
+  exit 0
+fi
 if [ ${#deferred_non_fatal_failures[@]} -gt 0 ]; then
   printf "\n%s - Installation completed with non-fatal issues:\n" "${WARN}" | tee -a "$LOG"
   for issue in "${deferred_non_fatal_failures[@]}"; do
@@ -597,24 +740,35 @@ if [ ${#deferred_non_fatal_failures[@]} -gt 0 ]; then
   fi
 fi
 
+# Packages that failed to install were recorded by Global_functions.sh
+if [ -s "$FAILED_PACKAGES_FILE" ]; then
+  mapfile -t failed_packages < <(sort -u "$FAILED_PACKAGES_FILE")
+  printf "\n%s %d package(s) failed to install during this run:\n" "${ERROR}" "${#failed_packages[@]}" | tee -a "$LOG"
+  for failed_pkg in "${failed_packages[@]}"; do
+    printf "  - %s\n" "$failed_pkg" | tee -a "$LOG"
+  done
+  printf "%s Install them manually, or fix the cause (details in %s) and rerun the installer. Exiting with an error status.\n" "${NOTE}" "$LOG" | tee -a "$LOG"
+  install_exit_code=1
+fi
+
 printf "\n%.0s" {1..1}
 
 # Check if hyprland or hyprland-git is installed
 if pacman -Q hyprland &>/dev/null || pacman -Q hyprland-git &>/dev/null; then
-  printf "\n ${OK} 👌 Hyprland is installed. However, some essential packages may not be installed. Please see above!"
-  printf "\n${CAT} Ignore this message if it states ${YELLOW}All essential packages${RESET} are installed as per above\n"
+  printf '\n %s 👌 Hyprland is installed. However, some essential packages may not be installed. Please see above!\n' "$OK"
+  printf '\n%s Ignore this message if it states %sAll essential packages%s are installed as per above\n' "$CAT" "$YELLOW" "$RESET"
   sleep 2
   printf "\n%.0s" {1..2}
 
-  printf "${SKY_BLUE}Thank you${RESET} 🫰 for using 🇵🇭 ${MAGENTA}KooL's Hyprland Dots${RESET}. ${YELLOW}Enjoy and Have a good day!${RESET}"
+  printf '%sThank you%s 🫰 for using 🇵🇭 %sKooL Hyprland Dots%s. %sEnjoy and have a good day!%s\n' "$SKY_BLUE" "$RESET" "$MAGENTA" "$RESET" "$YELLOW" "$RESET"
   printf "\n%.0s" {1..2}
 
-  printf "\n${NOTE} You can start Hyprland by typing ${SKY_BLUE}Hyprland${RESET} (IF SDDM is not installed) (note the capital H!).\n"
-  printf "\n${NOTE} However, it is ${YELLOW}highly recommended to reboot${RESET} your system.\n\n"
+  printf '\n%s You can start Hyprland by typing %sstart-hyprland%s (if SDDM is not installed).\n' "$NOTE" "$SKY_BLUE" "$RESET"
+  printf '\n%s However, it is %shighly recommended to reboot%s your system.\n\n' "$NOTE" "$YELLOW" "$RESET"
 
   while true; do
-    echo -n "${CAT} Would you like to reboot now? (y/n): "
-    read HYP
+    printf '%s Would you like to reboot now? (y/n): ' "$CAT"
+    read -r HYP || HYP="n"
     HYP=$(echo "$HYP" | tr '[:upper:]' '[:lower:]')
 
     if [[ "$HYP" == "y" || "$HYP" == "yes" ]]; then
@@ -625,7 +779,7 @@ if pacman -Q hyprland &>/dev/null || pacman -Q hyprland-git &>/dev/null; then
       echo "👌 ${OK} You chose NOT to reboot"
       printf "\n%.0s" {1..1}
       # Check if NVIDIA GPU is present
-      if lspci | grep -i "nvidia" &>/dev/null; then
+      if has_nvidia_gpu; then
         echo "${INFO} HOWEVER ${YELLOW}NVIDIA GPU${RESET} detected. Reminder that you must REBOOT your SYSTEM..."
         printf "\n%.0s" {1..1}
       fi
@@ -636,9 +790,12 @@ if pacman -Q hyprland &>/dev/null || pacman -Q hyprland-git &>/dev/null; then
   done
 else
   # Print error message if neither package is installed
-  printf "\n${WARN} Hyprland is NOT installed. Please check 00_CHECK-time_installed.log and other files in the Install-Logs/ directory..."
+  printf "\n${WARN} Hyprland is NOT installed. Check the 00_CHECK-*_installed.log file and the other logs in Install-Logs/."
   printf "\n%.0s" {1..3}
   exit 1
 fi
 
 printf "\n%.0s" {1..2}
+
+# Non-zero when packages failed to install, so wrappers/auto-install can react
+exit "$install_exit_code"

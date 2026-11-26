@@ -1,5 +1,85 @@
 ## CHANGELOG
 
+## Nov 2026 (fork)
+
+- Changed:
+  - Synced with upstream `1523cc8` (`Arch-Hyprland-v2.9.9-3`, 2026-11-19)
+  - Dots, GTK themes and SDDM theme stay bundled (upstream's clone steps not taken)
+  - `nvidia` option installs userspace packages only; `nouveau` option and `nvidia_nouveau.sh` removed
+  - `tests/test_nvidia_guard.py` rejects NVIDIA kernel module and boot config changes
+
+## Nov 2026
+
+- Added:
+  - `install.sh --dry-run`
+    - Prints the options it would use and the scripts it would run
+    - Installs, removes and writes nothing, not even a log file
+  - `install.sh --preset <file>` is documented in the README
+
+  - `qalculate-gtk` is part of the final check
+    - Required by `rofi-calc` (default keybind `SUPER ALT C`)
+  - Core keybind/script dependencies are part of the final check
+    - `bc`, `brightnessctl`, `curl`, `grim`, `slurp`, `swappy`, `jq`, `pamixer`, `pavucontrol`, `playerctl`, `network-manager-applet`, `hyprpolkitagent`, `hyprsunset`
+  - `hyprsunset` and `hyprland-guiutils` are offered in the uninstall menu
+
+- Changed:
+  - Color definitions moved to `install-scripts/colours.sh`
+    - Was copied into `install.sh`, `uninstall.sh`, `auto-install.sh`, `yay.sh`, `paru.sh` and `Global_functions.sh`
+  - Package checks use one `pacman -Qq` snapshot
+    - Previously one `pacman -Q` per package, which made reruns slower
+  - `install.sh` completion message now tells users to start Hyprland with `start-hyprland`
+    - Was the outdated `Hyprland` command, along with a note about the capital `H`
+  - Arch installs `waybar-git` instead of the repo `waybar`
+    - The repo `waybar` is removed first, as `waybar-git` conflicts with it
+    - `uninstall.sh` offers both `waybar` and `waybar-git`
+  - `02-Final-Check.sh` reports the `waybar -v` build tag
+    - Shows the exact revision, e.g. `Waybar v0.15.0-1100-gf6f73c81 (branch 'master')`
+    - Accepts either `waybar` or `waybar-git` as installed
+  - `quickshell` is a hard dependency now
+    - `quickshell` and `qt6-5compat` are installed with the packages in `01-hypr-pkgs.sh`
+    - No longer a separate install step or menu option
+    - `quickshell.sh` can still be run manually to reinstall it
+    - Added to the `02-Final-Check.sh` dependency check
+  - AGS is kept as an optional desktop overview
+    - New `ags` choice in the install checklist
+    - Installs `install-scripts/ags.sh`; a failure warns instead of stopping, since quickshell is already installed
+
+- Fixed:
+  - Install script logs are anchored to the Arch-Hyprland directory
+    - `dotfiles-main.sh` wrote to a relative path after entering the dotfiles clone, so reruns could not stash or pull and `copy.sh` never ran
+    - `paru.sh` and `yay.sh` did the same when building the AUR helper, and `pipefail` turned the failed log write into a failed install
+    - `gtk_themes.sh` lost its error log lines once it entered the themes clone
+  - Package failures are reported instead of silently ignored
+    - Failed packages are recorded in `Install-Logs/.failed-packages`
+    - `install.sh` prints a summary of what failed and exits non-zero
+    - `uninstall.sh` reports the packages, directories, and binaries it could not remove and exits non-zero
+    - `uninstall.sh` removes its temporary selection files on exit, cancel, or Ctrl+C
+  - `install.sh`
+    - Preset options are now read correctly (they were always off)
+    - No longer restarts itself when the SDDM theme step fails, it warns and skips
+    - Fixed stale "edit line 211" message
+  - `02-Final-Check.sh`
+    - Undefined `${REST}` used for the reset color
+    - `rofi-wayland` replaced with `rofi`
+    - Exits with status 1 when essential packages are missing, so `update-deps.sh` surfaces it
+  - `uninstall.sh` package list uses `rofi`
+  - `pipewire.sh`
+    - Force reinstall loop used the old `$PIPEWIRE` list instead of `$PIPEWIRE2`
+  - `paru.sh`
+    - Log was written to `_yay.log`
+    - Now checks that an AUR helper was actually built
+  - `yay.sh` now checks that an AUR helper was actually built
+  - `01-hypr-pkgs.sh` checked `$?` after a pipeline, so failures were masked
+  - `wallust.sh`
+    - Exits with an error and cleans up when the package build fails
+    - No longer adds the repo when `pushd` fails
+  - `battery-monitor.sh` could report the wrong battery when more than one has a charge level
+  - `disk-monitor.sh` lost its mount list when reading it in a subshell
+  - `auto-install.sh` no longer continues when `git clone` fails
+  - `dotfiles-main.sh`, `gtk_themes.sh`, `paru.sh`, `yay.sh` now check `cd` before using the new directory
+  - `quickshell.sh` and `ags.sh` removed unused preset code calling an undefined function
+  - `README.md` rofi troubleshooting note now matches what the installer installs
+
 ## Oct 2026 (fork)
 
 - Changed:

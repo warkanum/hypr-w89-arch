@@ -48,8 +48,10 @@ hypr_package=(
   qt5-declarative
   qt5-quickcontrols2
   qt6ct
+  qt6-5compat # required by quickshell
   qt6-declarative
   qt6-svg
+  quickshell # desktop overview (required by the dots)
   rofi
   slurp
   swappy
@@ -58,7 +60,7 @@ hypr_package=(
   unzip # needed later
   util-linux
   uwsm # In case someone selects USWM login
-  waybar
+  waybar-git # AUR; the repo waybar is removed below as a conflict
   wget
   wl-clipboard
   wlogout
@@ -95,6 +97,7 @@ uninstall=(
   wallust-git
   rofi-lbonn-wayland
   rofi-lbonn-wayland-git
+  waybar # repo variant, conflicts with waybar-git
 )
 
 ## WARNING: DO NOT EDIT BEYOND THIS LINE IF YOU DON'T KNOW WHAT YOU ARE DOING! ##
@@ -119,12 +122,19 @@ WALLUST_STATUS_FILE="$PARENT_DIR/Install-Logs/.wallust-status"
 rm -f "$WALLUST_STATUS_FILE"
 # rofi v2.x presence check (do not remove if already on v2.x)
 skip_rofi_uninstall=false
-if pacman -Qi rofi &>/dev/null; then
-  rofi_version="$(pacman -Qi rofi | awk -F': ' '/Version/{print $2}' | cut -d- -f1)"
+if pacman -Qq rofi &>/dev/null; then
+  rofi_version="$(installed_version_of rofi || true)"
   if [[ "${rofi_version%%.*}" == "2" ]]; then
     skip_rofi_uninstall=true
     echo -e "${INFO} rofi ${rofi_version} detected. Skipping uninstall of rofi."
   fi
+fi
+
+# Repo waybar has to go before waybar-git can be installed. `pacman -Qi waybar`
+# resolves through provides and also matches waybar-git, so check the exact name.
+skip_waybar_uninstall=true
+if pacman -Qq waybar &>/dev/null; then
+  skip_waybar_uninstall=false
 fi
 
 # conflicting packages removal
@@ -134,8 +144,12 @@ for PKG in "${uninstall[@]}"; do
   if [[ "$PKG" == "rofi" && "$skip_rofi_uninstall" == "true" ]]; then
     continue
   fi
+  if [[ "$PKG" == "waybar" && "$skip_waybar_uninstall" == "true" ]]; then
+    continue
+  fi
   uninstall_package "$PKG" 2>&1 | tee -a "$LOG"
-  if [ $? -ne 0 ]; then
+  # $? would be tee's status here, so read the function's exit code from the pipeline
+  if [ "${PIPESTATUS[0]}" -ne 0 ]; then
     overall_failed=1
   fi
 done
